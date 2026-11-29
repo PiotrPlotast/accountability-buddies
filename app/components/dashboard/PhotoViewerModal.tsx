@@ -120,7 +120,7 @@ export default function PhotoViewerModal({
             accessibilityLabel="Close"
             className="px-2 py-2"
           >
-            <Text style={{ color: accent.hex }} className="font-mono-medium">
+            <Text style={{ color: accent.text }} className="font-mono-medium">
               Done
             </Text>
           </Pressable>
@@ -164,7 +164,7 @@ export default function PhotoViewerModal({
               >
                 <Text style={{ fontSize: 16 }}>🎉</Text>
                 <Text
-                  style={{ color: accent.hex }}
+                  style={{ color: accent.text }}
                   className="font-mono-medium"
                 >
                   Cheer

@@ -17,7 +17,6 @@ import Reanimated, {
 import { useActiveGroup } from "@/hooks/useActiveGroup";
 import { useDashboardActions } from "@/hooks/useDashboardActions";
 import { useTheme } from "@/hooks/useTheme";
-import { themeColors } from "@/lib/colors";
 import { canAddPhoto, livePhoto } from "@/lib/habitPhotos";
 import GoalCheckbox from "./GoalCheckbox";
 import PhotoImage from "./PhotoImage";
@@ -120,7 +119,7 @@ function GoalListContent({
   onAddPhoto,
   photosOffline = false,
 }: ViewProps) {
-  const { accent } = useTheme();
+  const { accent, colors } = useTheme();
 
   // Jeden zegar na całą listę — `WeekStrip` tylko go czyta. Musi stać przed
   // wcześniejszymi `return`ami niżej, więc żyje tutaj, a nie w `WeekStrip`.
@@ -164,7 +163,7 @@ function GoalListContent({
             key={i}
             style={{
               height: 72,
-              backgroundColor: themeColors.surface,
+              backgroundColor: colors.surface,
               borderRadius: 14,
               opacity: 0.6,
             }}

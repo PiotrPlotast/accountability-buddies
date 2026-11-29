@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
-import { themeColors } from "@/lib/colors";
+
+import { useTheme } from "@/hooks/useTheme";
 
 // The stack opens on welcome. Said here rather than as a `Stack` prop, which
 // expo-router 58 (SDK 58) no longer accepts.
@@ -10,15 +11,17 @@ export const unstable_settings = { initialRouteName: "welcome" };
 // starts below it. A transparent large-title header painted "Sign Up" faintly
 // under "Create account" and put the back button on top of the heading.
 export default function PublicLayout() {
+  const { colors } = useTheme();
+
   return (
     <Stack
       screenOptions={{
         headerTitle: "",
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
-        headerStyle: { backgroundColor: themeColors.background },
-        headerTintColor: themeColors.text,
-        contentStyle: { backgroundColor: themeColors.background },
+        headerStyle: { backgroundColor: colors.background },
+        headerTintColor: colors.text,
+        contentStyle: { backgroundColor: colors.background },
       }}
     >
       <Stack.Screen

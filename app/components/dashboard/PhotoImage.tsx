@@ -1,7 +1,7 @@
 import { Image, type ImageContentFit } from "expo-image";
 import type { StyleProp, ImageStyle } from "react-native";
 
-import { themeColors } from "@/lib/colors";
+import { useTheme } from "@/hooks/useTheme";
 
 type Props = {
   path: string;
@@ -23,10 +23,12 @@ export default function PhotoImage({
   style,
   contentFit = "cover",
 }: Props) {
+  const { colors } = useTheme();
+
   return (
     <Image
       source={url ? { uri: url, cacheKey: path } : undefined}
-      style={[{ backgroundColor: themeColors.surface }, style]}
+      style={[{ backgroundColor: colors.surface }, style]}
       contentFit={contentFit}
       transition={150}
       accessibilityIgnoresInvertColors
