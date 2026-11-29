@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef } from "react";
 import { Platform, Text, View } from "react-native";
 import * as AppleAuthentication from "expo-apple-authentication";
 
 import { useAppleSignIn } from "@/hooks/useAppleSignIn";
+import { useTheme } from "@/hooks/useTheme";
 import { getAuthErrorMessage } from "@/lib/authErrors";
 
 type Props = {
@@ -28,13 +29,18 @@ type Props = {
  */
 export default function AppleAuth({ onError, buttonType }: Props) {
   const { signInWithApple } = useAppleSignIn();
-  const [busy, setBusy] = useState(false);
+  const { scheme } = useTheme();
+  // A ref, not state: two taps can land in the same frame, before React
+  // re-renders, and a guard kept in state reads the old `false` for both and
+  // opens two Apple sheets. A ref is set by the first tap and seen by the
+  // second at once.
+  const inFlight = useRef(false);
 
   if (Platform.OS !== "ios") return null;
 
   const onPress = async () => {
-    if (busy) return;
-    setBusy(true);
+    if (inFlight.current) return;
+    inFlight.current = true;
     onError(null);
     try {
       await signInWithApple();
@@ -43,7 +49,8 @@ export default function AppleAuth({ onError, buttonType }: Props) {
     } catch (err) {
       onError(getAuthErrorMessage(err));
     } finally {
-      setBusy(false);
+      // Lifted however the attempt ended, so it can be tried again at once.
+      inFlight.current = false;
     }
   };
 
@@ -60,9 +67,15 @@ export default function AppleAuth({ onError, buttonType }: Props) {
           buttonType ??
           AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
         }
-        // White reads as the second option against the near-black ground
-        // without competing with the accent-filled Continue button above it.
-        buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+        // The opposite of the page: white reads as the second option against
+        // the near-black ground without competing with the accent-filled
+        // Continue button above it, and a white button on light mode's white
+        // page would have no edge at all, so there it is black.
+        buttonStyle={
+          scheme === "dark"
+            ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+            : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+        }
         // Matches Tailwind's `rounded-tile`, which every other control uses.
         cornerRadius={14}
         style={{ height: 56 }}

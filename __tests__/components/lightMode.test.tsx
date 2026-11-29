@@ -1,20 +1,22 @@
-import { Platform, Switch, Text } from "react-native";
+import { Platform, Text, processColor } from "react-native";
 import { render } from "@testing-library/react-native";
-import DateTimePicker from "@react-native-community/datetimepicker";
-import { Circle } from "react-native-svg";
+import * as AppleAuthentication from "expo-apple-authentication";
 
 import AppTextInput from "@/app/components/ui/AppTextInput";
+import AppleAuth from "@/app/components/auth/AppleAuth";
 import DialogShell from "@/app/components/ui/DialogShell";
 import PrimaryButton from "@/app/components/ui/PrimaryButton";
 import ToggleRow from "@/app/components/settings/ToggleRow";
 import TimePicker from "@/app/components/habits/TimePicker";
 import ProgressRing from "@/app/components/dashboard/ProgressRing";
+import PhotoImage from "@/app/components/dashboard/PhotoImage";
 import PublicLayout from "@/app/(public)/_layout";
 import WelcomeScreen from "@/app/(public)/welcome";
 import { accentsFor } from "@/lib/accents";
 import { schemeColors } from "@/lib/colors";
 import { formatReminderTime } from "@/lib/reminderTime";
 
+import { buildFakeSupabase, buildWrapper } from "../test-utils/render";
 import { setStubScheme } from "../test-utils/theme";
 
 // Everything that paints a palette colour as a real value — a prop or an
@@ -43,35 +45,37 @@ beforeEach(() => setStubScheme("light"));
 afterEach(() => setStubScheme("dark"));
 
 describe("in light mode", () => {
-  it("dims a text field's placeholder with the light text-dim", () => {
-    const { getByPlaceholderText } = render(<AppTextInput placeholder="hi" />);
+  it("dims a text field's placeholder with the light text-dim", async () => {
+    const { getByPlaceholderText } = await render(
+      <AppTextInput placeholder="hi" />,
+    );
     expect(getByPlaceholderText("hi").props.placeholderTextColor).toBe(
       light.textDim,
     );
   });
 
-  it("draws a switch's off track and thumb from the light palette", () => {
-    const { UNSAFE_getByType } = render(
+  // The host switch carries the colours under iOS's names: `tintColor` is
+  // the off track, `onTintColor` the on track.
+  it("draws a switch's off track and thumb from the light palette", async () => {
+    const { getByLabelText } = await render(
       <ToggleRow label="Haptics" value={false} onValueChange={jest.fn()} />,
     );
-    const toggle = UNSAFE_getByType(Switch);
-    expect(toggle.props.trackColor).toEqual({
-      false: light.surface2,
-      true: lightAccent.dim,
-    });
-    expect(toggle.props.thumbColor).toBe(light.textDim);
+    const toggle = getByLabelText("Haptics");
+    expect(toggle.props.tintColor).toBe(light.surface2);
+    expect(toggle.props.onTintColor).toBe(lightAccent.dim);
+    expect(toggle.props.thumbTintColor).toBe(light.textDim);
   });
 
-  it("asks iOS for the light time picker", () => {
+  it("asks iOS for the light time picker", async () => {
     jest.replaceProperty(Platform, "OS", "ios");
-    const { UNSAFE_getByType } = render(
+    const { getByTestId } = await render(
       <TimePicker label="Reminder" value="08:30" onChange={jest.fn()} />,
     );
-    expect(UNSAFE_getByType(DateTimePicker).props.themeVariant).toBe("light");
+    expect(getByTestId("date-time-picker").props.themeVariant).toBe("light");
   });
 
-  it("greys an unfilled button with the light surface", () => {
-    const { getByRole } = render(
+  it("greys an unfilled button with the light surface", async () => {
+    const { getByRole } = await render(
       <PrimaryButton label="Save" onPress={jest.fn()} filled={false} />,
     );
     expect(flat(getByRole("button").props.style).backgroundColor).toBe(
@@ -81,8 +85,8 @@ describe("in light mode", () => {
 
   // Whatever sits on an accent fill takes the on-accent colour (white on light
   // mode's deep accents), whichever colour the page is.
-  it("spins a busy button's indicator in the on-accent colour", () => {
-    const { getByTestId } = render(
+  it("spins a busy button's indicator in the on-accent colour", async () => {
+    const { getByTestId } = await render(
       <PrimaryButton label="Save" onPress={jest.fn()} filled busy />,
     );
     expect(getByTestId("primary-button-spinner").props.color).toBe(
@@ -90,16 +94,16 @@ describe("in light mode", () => {
     );
   });
 
-  it("draws accent-coloured text in the text shade", () => {
-    const { getByText } = render(<WelcomeScreen />);
+  it("draws accent-coloured text in the text shade", async () => {
+    const { getByText } = await render(<WelcomeScreen />);
     expect(flat(getByText("tiny crew.").props.style).color).toBe(
       lightAccent.text,
     );
   });
 
-  it("writes Android's reminder time in the accent's text shade", () => {
+  it("writes Android's reminder time in the accent's text shade", async () => {
     jest.replaceProperty(Platform, "OS", "android");
-    const { getByText } = render(
+    const { getByText } = await render(
       <TimePicker label="Reminder" value="08:30" onChange={jest.fn()} />,
     );
     expect(flat(getByText(formatReminderTime("08:30")).props.style).color).toBe(
@@ -107,8 +111,8 @@ describe("in light mode", () => {
     );
   });
 
-  it("dims behind a dialog with the light backdrop", () => {
-    const { getByRole } = render(
+  it("dims behind a dialog with the light backdrop", async () => {
+    const { getByRole } = await render(
       <DialogShell
         isVisible
         onRequestClose={jest.fn()}
@@ -123,14 +127,38 @@ describe("in light mode", () => {
     ).toBe(light.backdrop);
   });
 
-  it("draws the progress ring's track in the light border", () => {
-    const { UNSAFE_getAllByType } = render(<ProgressRing progress={0.5} />);
-    expect(UNSAFE_getAllByType(Circle)[0].props.stroke).toBe(light.border);
+  it("shows a photo still being signed as a light empty tile", async () => {
+    const { container } = await render(
+      <PhotoImage path="u/g/1.jpg" url={undefined} />,
+    );
+    const [image] = container.queryAll(
+      (n) => n.props.accessibilityIgnoresInvertColors === true,
+    );
+    // expo-image hands its background to the native view as a colour int.
+    expect(image.props.backgroundColor).toBe(processColor(light.surface));
   });
 
-  it("paints the signed-out stack's chrome light", () => {
+  // A white Sign in with Apple button on a white page has no edge at all.
+  it("uses Apple's black sign-in button", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+    const { Wrapper } = buildWrapper({ supabase: buildFakeSupabase() });
+    const { getByRole } = await render(<AppleAuth onError={jest.fn()} />, {
+      wrapper: Wrapper,
+    });
+    expect(
+      getByRole("button", { name: "Sign in with Apple" }).props.buttonStyle,
+    ).toBe(AppleAuthentication.AppleAuthenticationButtonStyle.BLACK);
+  });
+
+  it("draws the progress ring's track in the light border", async () => {
+    const { container } = await render(<ProgressRing progress={0.5} />);
+    const [track] = container.queryAll((n) => n.type === "RNSVGCircle");
+    expect(track.props.stroke.payload).toBe(processColor(light.border));
+  });
+
+  it("paints the signed-out stack's chrome light", async () => {
     stackProps.length = 0;
-    render(<PublicLayout />);
+    await render(<PublicLayout />);
     const options = stackProps[0].screenOptions as {
       headerStyle: { backgroundColor: string };
       headerTintColor: string;
@@ -139,6 +167,23 @@ describe("in light mode", () => {
     expect(options.headerStyle.backgroundColor).toBe(light.background);
     expect(options.headerTintColor).toBe(light.text);
     expect(options.contentStyle.backgroundColor).toBe(light.background);
+  });
+});
+
+// Dark mode keeps the white Apple button: it reads as the second option on
+// the near-black page without competing with the accent-filled one above.
+describe("in dark mode", () => {
+  beforeEach(() => setStubScheme("dark"));
+
+  it("keeps Apple's white sign-in button", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+    const { Wrapper } = buildWrapper({ supabase: buildFakeSupabase() });
+    const { getByRole } = await render(<AppleAuth onError={jest.fn()} />, {
+      wrapper: Wrapper,
+    });
+    expect(
+      getByRole("button", { name: "Sign in with Apple" }).props.buttonStyle,
+    ).toBe(AppleAuthentication.AppleAuthenticationButtonStyle.WHITE);
   });
 });
 

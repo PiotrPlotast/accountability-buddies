@@ -5,11 +5,11 @@
   },
   "build": {
     "ios-simulator": {
-    "extends": "development",
-    "ios": {
-      "simulator": true
-    }
-  },
+      "extends": "development",
+      "ios": {
+        "simulator": true
+      }
+    },
     "development": {
       "developmentClient": true,
       "distribution": "internal"
@@ -19,11 +19,16 @@
       "environment": "preview"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "production",
+      "environment": "production"
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6830834938"
+      }
+    }
   }
-  
 }

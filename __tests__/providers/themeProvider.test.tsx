@@ -43,8 +43,8 @@ function Probe() {
   );
 }
 
-const renderProvider = () =>
-  render(
+const renderProvider = async () =>
+  await render(
     <ThemeProvider>
       <Probe />
     </ThemeProvider>,
@@ -56,15 +56,15 @@ describe("ThemeProvider hydration", () => {
     (AsyncStorage.getItem as jest.Mock).mockReset?.();
   });
 
-  it("starts un-hydrated so the splash can wait for the stored accent", () => {
+  it("starts un-hydrated so the splash can wait for the stored accent", async () => {
     (AsyncStorage.getItem as jest.Mock).mockReturnValue(new Promise(() => {}));
-    const { getByTestId } = renderProvider();
+    const { getByTestId } = await renderProvider();
     expect(getByTestId("probe").props.children).toBe("neon:waiting");
   });
 
   it("adopts the stored accent before reporting hydrated", async () => {
     (AsyncStorage.getItem as jest.Mock).mockResolvedValue("purple");
-    const { getByTestId } = renderProvider();
+    const { getByTestId } = await renderProvider();
 
     await waitFor(() =>
       expect(getByTestId("probe").props.children).toBe("purple:ready"),
@@ -73,7 +73,7 @@ describe("ThemeProvider hydration", () => {
 
   it("hydrates on the default when nothing is stored", async () => {
     (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
-    const { getByTestId } = renderProvider();
+    const { getByTestId } = await renderProvider();
 
     await waitFor(() =>
       expect(getByTestId("probe").props.children).toBe("neon:ready"),
@@ -82,7 +82,7 @@ describe("ThemeProvider hydration", () => {
 
   it("ignores a stored value that is no longer a real accent", async () => {
     (AsyncStorage.getItem as jest.Mock).mockResolvedValue("chartreuse");
-    const { getByTestId } = renderProvider();
+    const { getByTestId } = await renderProvider();
 
     await waitFor(() =>
       expect(getByTestId("probe").props.children).toBe("neon:ready"),
@@ -92,7 +92,7 @@ describe("ThemeProvider hydration", () => {
   // A failed read must not strand the app on the splash screen.
   it("still hydrates when the read rejects", async () => {
     (AsyncStorage.getItem as jest.Mock).mockRejectedValue(new Error("nope"));
-    const { getByTestId } = renderProvider();
+    const { getByTestId } = await renderProvider();
 
     await waitFor(() =>
       expect(getByTestId("probe").props.children).toBe("neon:ready"),
@@ -119,8 +119,8 @@ describe("ThemeProvider haptics flag", () => {
     );
   }
 
-  const renderIt = () =>
-    render(
+  const renderIt = async () =>
+    await render(
       <ThemeProvider>
         <HapticsProbe />
       </ThemeProvider>,
@@ -139,7 +139,7 @@ describe("ThemeProvider haptics flag", () => {
 
   it("defaults to enabled when nothing is stored", async () => {
     (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     await waitFor(() =>
       expect(getByTestId("haptics").props.children).toBe("true:ready"),
@@ -151,7 +151,7 @@ describe("ThemeProvider haptics flag", () => {
     (AsyncStorage.getItem as jest.Mock).mockImplementation((key: string) =>
       Promise.resolve(key === "theme.haptics.v1" ? "false" : null),
     );
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     await waitFor(() =>
       expect(getByTestId("haptics").props.children).toBe("false:ready"),
@@ -162,7 +162,7 @@ describe("ThemeProvider haptics flag", () => {
   it("writes storage and the module when the switch is flipped", async () => {
     (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
     (AsyncStorage.setItem as jest.Mock).mockResolvedValue(undefined);
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     await waitFor(() => expect(ctx?.hydrated).toBe(true));
 
@@ -181,7 +181,7 @@ describe("ThemeProvider haptics flag", () => {
   // Losing the preference is a nuisance; a silent app is a bug report.
   it("leaves haptics on when the read rejects", async () => {
     (AsyncStorage.getItem as jest.Mock).mockRejectedValue(new Error("nope"));
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     await waitFor(() =>
       expect(getByTestId("haptics").props.children).toBe("true:ready"),
@@ -208,7 +208,7 @@ describe("ThemeProvider colour mode", () => {
     );
   }
 
-  const renderIt = () =>
+  const renderIt = async () =>
     render(
       <ThemeProvider>
         <ModeProbe />
@@ -235,7 +235,7 @@ describe("ThemeProvider colour mode", () => {
 
   it("follows the phone when nothing is stored", async () => {
     storeMode(null);
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     await waitFor(() =>
       expect(getByTestId("mode").props.children).toBe("system:light:ready"),
@@ -253,7 +253,7 @@ describe("ThemeProvider colour mode", () => {
             : null,
       ),
     );
-    renderIt();
+    await renderIt();
 
     await waitFor(() => expect(ctx?.hydrated).toBe(true));
     const teal = accentsFor("light").find((a) => a.id === "teal");
@@ -263,7 +263,7 @@ describe("ThemeProvider colour mode", () => {
 
   it("restores a stored Dark over a light phone, and tells Appearance", async () => {
     storeMode("dark");
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     await waitFor(() =>
       expect(getByTestId("mode").props.children).toBe("dark:dark:ready"),
@@ -275,7 +275,7 @@ describe("ThemeProvider colour mode", () => {
   // Hydrating on System must not pin the phone's answer as an override.
   it("leaves Appearance alone when hydrating on System", async () => {
     storeMode("system");
-    renderIt();
+    await renderIt();
 
     await waitFor(() => expect(ctx?.hydrated).toBe(true));
     expect(Appearance.setColorScheme).not.toHaveBeenCalled();
@@ -283,7 +283,7 @@ describe("ThemeProvider colour mode", () => {
 
   it("ignores a stored value that is not a mode", async () => {
     storeMode("sepia");
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     await waitFor(() =>
       expect(getByTestId("mode").props.children).toBe("system:light:ready"),
@@ -292,7 +292,7 @@ describe("ThemeProvider colour mode", () => {
 
   it("still hydrates, following the phone, when the read rejects", async () => {
     (AsyncStorage.getItem as jest.Mock).mockRejectedValue(new Error("nope"));
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     await waitFor(() =>
       expect(getByTestId("mode").props.children).toBe("system:light:ready"),
@@ -301,7 +301,7 @@ describe("ThemeProvider colour mode", () => {
 
   it("switches, stores the choice and tells Appearance", async () => {
     storeMode(null);
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
     await waitFor(() => expect(ctx?.hydrated).toBe(true));
 
     await act(async () => {
@@ -317,7 +317,7 @@ describe("ThemeProvider colour mode", () => {
   // RN 0.82+ takes "unspecified", not null, to drop an override.
   it("hands control back to the phone on System", async () => {
     storeMode("dark");
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
     await waitFor(() => expect(ctx?.hydrated).toBe(true));
 
     await act(async () => {
@@ -334,29 +334,29 @@ describe("ThemeProvider colour mode", () => {
 
   it("changes with the phone while on System", async () => {
     storeMode(null);
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
     await waitFor(() => expect(ctx?.hydrated).toBe(true));
 
-    act(() => setSystemScheme("dark"));
+    await act(() => setSystemScheme("dark"));
 
     expect(getByTestId("mode").props.children).toBe("system:dark:ready");
   });
 
   it("stays put when the phone changes under an explicit Light", async () => {
     storeMode("light");
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
     await waitFor(() => expect(ctx?.hydrated).toBe(true));
 
-    act(() => setSystemScheme("dark"));
+    await act(() => setSystemScheme("dark"));
 
     expect(getByTestId("mode").props.children).toBe("light:light:ready");
   });
 
   // Before the choice is read the splash is still up; what matters is that
   // the first frame after it is already in the right scheme.
-  it("waits for the stored mode before reporting hydrated", () => {
+  it("waits for the stored mode before reporting hydrated", async () => {
     (AsyncStorage.getItem as jest.Mock).mockReturnValue(new Promise(() => {}));
-    const { getByTestId } = renderIt();
+    const { getByTestId } = await renderIt();
 
     expect(getByTestId("mode").props.children).toBe("system:light:waiting");
   });

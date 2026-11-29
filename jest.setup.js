@@ -16,22 +16,63 @@ jest.mock("react-native-worklets", () =>
 // ("ADD ME IF NEEDED" in its source). Components that degrade for Reduce Motion
 // would throw without it. Default to false — the ordinary path is what tests
 // assert; a test wanting the degraded path spies on this export.
-// `LayoutAnimationConfig` is another "ADD ME IF NEEDED": a pass-through keeps
-// its children rendering and its props readable from a test.
-jest.mock("react-native-reanimated", () => ({
-  ...require("react-native-reanimated/mock"),
-  useReducedMotion: () => false,
-  LayoutAnimationConfig: function LayoutAnimationConfig({ children }) {
-    return children;
-  },
-}));
+// `LayoutAnimationConfig` is another "ADD ME IF NEEDED": a View keeps its
+// children rendering and its props readable from a test.
+//
+// Since gesture-handler 3 (SDK 58) a gesture subscribes to the shared values
+// in its config (`addListener` / `removeListener`), which the mock's shared
+// values don't have. On a device the listener only forwards a change to the
+// native handler, which is mocked here, so the methods are no-ops.
+jest.mock("react-native-reanimated", () => {
+  const mock = require("react-native-reanimated/mock");
+  const listenable = (sharedValue) =>
+    new Proxy(sharedValue, {
+      get(target, prop) {
+        if (prop === "addListener" || prop === "removeListener") {
+          return () => {};
+        }
+        return Reflect.get(target, prop);
+      },
+      set(target, prop, value) {
+        target[prop] = value;
+        return true;
+      },
+    });
+  const useSharedValue = (init) => listenable(mock.useSharedValue(init));
+  return {
+    ...mock,
+    useSharedValue,
+    default: { ...mock.default, useSharedValue },
+    useReducedMotion: () => false,
+    // A host View carrying its props, so a test can read them
+    // (`getByTestId("layout-animation-config").props.skipEntering`): RNTL 14
+    // renders native elements only, so a bare pass-through can't be found.
+    LayoutAnimationConfig: function LayoutAnimationConfig({
+      children,
+      ...props
+    }) {
+      const React = require("react");
+      const { View } = require("react-native");
+      return React.createElement(
+        View,
+        { testID: "layout-animation-config", ...props },
+        children,
+      );
+    },
+  };
+});
 
-// The native time picker renders nothing under Jest; tests find it by type and
-// call its `onChange` the way the OS would.
+// The native time picker, as a host View carrying its props: a test reads
+// the time it shows (`getByTestId("date-time-picker").props.value`) and
+// delivers the OS's answer as an event,
+// `fireEvent(picker, "change", { type: "set" }, date)`. RNTL 14 renders
+// native elements only, so a mock that rendered nothing couldn't be found.
 jest.mock("@react-native-community/datetimepicker", () => ({
   __esModule: true,
-  default: function DateTimePicker() {
-    return null;
+  default: function DateTimePicker(props) {
+    const React = require("react");
+    const { View } = require("react-native");
+    return React.createElement(View, { testID: "date-time-picker", ...props });
   },
 }));
 
@@ -119,28 +160,146 @@ jest.mock("rn-emoji-keyboard", () => {
   };
 });
 
+// expo-secure-store — the Keychain / Keystore, as a map in memory. Only
+// `lib/sessionStorage.ts` imports the real thing. `__reset()` is the mock's own:
+// the map outlives a test, as a keychain outlives a launch.
+jest.mock("expo-secure-store", () => {
+  const items = new Map();
+  return {
+    __esModule: true,
+    __reset: () => items.clear(),
+    AFTER_FIRST_UNLOCK: 0,
+    AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 1,
+    ALWAYS: 2,
+    WHEN_PASSCODE_SET_THIS_DEVICE_ONLY: 3,
+    ALWAYS_THIS_DEVICE_ONLY: 4,
+    WHEN_UNLOCKED: 5,
+    WHEN_UNLOCKED_THIS_DEVICE_ONLY: 6,
+    getItemAsync: jest.fn((key) => Promise.resolve(items.get(key) ?? null)),
+    setItemAsync: jest.fn((key, value) => {
+      items.set(key, value);
+      return Promise.resolve();
+    }),
+    deleteItemAsync: jest.fn((key) => {
+      items.delete(key);
+      return Promise.resolve();
+    }),
+  };
+});
+
 // expo-crypto — deterministic, so a test can prove which of the two nonce
 // values reached which side of the handshake. The digest is a readable stand-in
 // for a real SHA-256, not a reimplementation: what matters is that it differs
 // from its input and that the algorithm asked for is the one Apple expects.
-jest.mock("expo-crypto", () => ({
-  digestStringAsync: jest.fn((algorithm, data) =>
-    Promise.resolve(`${algorithm}:${data}`),
-  ),
-  getRandomBytesAsync: jest.fn((n) =>
-    Promise.resolve(Uint8Array.from({ length: n }, (_, i) => i)),
-  ),
-  getRandomBytes: jest.fn((n) => Uint8Array.from({ length: n }, (_, i) => i)),
-  randomUUID: jest.fn(() => "00000000-0000-4000-8000-000000000000"),
-  CryptoDigestAlgorithm: {
-    SHA1: "SHA-1",
-    SHA256: "SHA-256",
-    SHA384: "SHA-384",
-    SHA512: "SHA-512",
-    MD5: "MD5",
-  },
-  CryptoEncoding: { HEX: "hex", BASE64: "base64" },
-}));
+//
+// The AES half is the opposite: a real AES-GCM, on Node's `crypto`, behind the
+// library's own names. `lib/sessionStorage.ts` is tested by what ends up at
+// rest and by what a wrong key or an altered byte does, and a stand-in that
+// only pretended to encrypt would pass those tests against code that stored
+// the session in the clear.
+jest.mock("expo-crypto", () => {
+  const nodeCrypto = require("crypto");
+  const IV_BYTES = 12;
+  const TAG_BYTES = 16;
+  const toBuffer = (input, encoding = "base64") =>
+    typeof input === "string"
+      ? Buffer.from(input, encoding)
+      : Buffer.from(input);
+
+  class AESEncryptionKey {
+    constructor(bytes) {
+      this.raw = bytes;
+      this.size = bytes.length * 8;
+    }
+    static generate(size = 256) {
+      return Promise.resolve(
+        new AESEncryptionKey(nodeCrypto.randomBytes(size / 8)),
+      );
+    }
+    static import(input, encoding) {
+      return Promise.resolve(new AESEncryptionKey(toBuffer(input, encoding)));
+    }
+    bytes() {
+      return Promise.resolve(new Uint8Array(this.raw));
+    }
+    encoded(encoding) {
+      return Promise.resolve(this.raw.toString(encoding));
+    }
+  }
+
+  // IV, then ciphertext, then tag.
+  class AESSealedData {
+    constructor(combined) {
+      this.raw = combined;
+    }
+    static fromCombined(combined) {
+      return new AESSealedData(toBuffer(combined));
+    }
+    combined(encoding = "bytes") {
+      return Promise.resolve(
+        encoding === "base64"
+          ? this.raw.toString("base64")
+          : new Uint8Array(this.raw),
+      );
+    }
+  }
+
+  const aesEncryptAsync = async (plaintext, key) => {
+    const iv = nodeCrypto.randomBytes(IV_BYTES);
+    const cipher = nodeCrypto.createCipheriv(
+      `aes-${key.size}-gcm`,
+      key.raw,
+      iv,
+    );
+    const body = Buffer.concat([
+      cipher.update(toBuffer(plaintext)),
+      cipher.final(),
+    ]);
+    return new AESSealedData(Buffer.concat([iv, body, cipher.getAuthTag()]));
+  };
+
+  // Rejects, as the library does, when the key is wrong or a byte has changed.
+  const aesDecryptAsync = async (sealed, key, options) => {
+    const raw = sealed.raw;
+    const decipher = nodeCrypto.createDecipheriv(
+      `aes-${key.size}-gcm`,
+      key.raw,
+      raw.subarray(0, IV_BYTES),
+    );
+    decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES));
+    const plain = Buffer.concat([
+      decipher.update(raw.subarray(IV_BYTES, raw.length - TAG_BYTES)),
+      decipher.final(),
+    ]);
+    return options?.output === "base64"
+      ? plain.toString("base64")
+      : new Uint8Array(plain);
+  };
+
+  return {
+    AESEncryptionKey,
+    AESSealedData,
+    AESKeySize: { AES128: 128, AES192: 192, AES256: 256 },
+    aesEncryptAsync: jest.fn(aesEncryptAsync),
+    aesDecryptAsync: jest.fn(aesDecryptAsync),
+    digestStringAsync: jest.fn((algorithm, data) =>
+      Promise.resolve(`${algorithm}:${data}`),
+    ),
+    getRandomBytesAsync: jest.fn((n) =>
+      Promise.resolve(Uint8Array.from({ length: n }, (_, i) => i)),
+    ),
+    getRandomBytes: jest.fn((n) => Uint8Array.from({ length: n }, (_, i) => i)),
+    randomUUID: jest.fn(() => "00000000-0000-4000-8000-000000000000"),
+    CryptoDigestAlgorithm: {
+      SHA1: "SHA-1",
+      SHA256: "SHA-256",
+      SHA384: "SHA-384",
+      SHA512: "SHA-512",
+      MD5: "MD5",
+    },
+    CryptoEncoding: { HEX: "hex", BASE64: "base64" },
+  };
+});
 
 // expo-apple-authentication. The enums are filled in completely for the same
 // reason expo-haptics' are: a missing member reads as `undefined` and the call
@@ -203,6 +362,7 @@ jest.mock("expo-notifications", () => ({
     Promise.resolve({ type: "expo", data: "ExponentPushToken[device]" }),
   ),
   setNotificationChannelAsync: jest.fn(() => Promise.resolve()),
+  unregisterForNotificationsAsync: jest.fn(() => Promise.resolve()),
   setNotificationHandler: jest.fn(),
   addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   addNotificationResponseReceivedListener: jest.fn(() => ({
@@ -238,6 +398,30 @@ jest.mock("expo-device", () => ({
   isDevice: true,
   modelName: "iPhone 15 Pro",
   osName: "iOS",
+}));
+
+// expo-updates — no native module under Jest. Nothing is available unless a
+// test says so; `isEnabled` stays a plain property a test replaces, and
+// `__esModule` keeps one namespace every importer shares, as for expo-device.
+jest.mock("expo-updates", () => ({
+  __esModule: true,
+  isEnabled: true,
+  checkForUpdateAsync: jest.fn(() =>
+    Promise.resolve({
+      isAvailable: false,
+      manifest: undefined,
+      isRollBackToEmbedded: false,
+      reason: "noUpdateAvailableOnServer",
+    }),
+  ),
+  fetchUpdateAsync: jest.fn(() =>
+    Promise.resolve({
+      isNew: false,
+      manifest: undefined,
+      isRollBackToEmbedded: false,
+    }),
+  ),
+  reloadAsync: jest.fn(() => Promise.resolve()),
 }));
 
 // expo-constants — `getExpoPushTokenAsync` needs the EAS project id, which at
@@ -299,3 +483,66 @@ jest.spyOn(console, "error").mockImplementation((...args) => {
   if (msg.includes("act(")) return;
   realError(...args);
 });
+
+// Habit photos: the camera, the compression and the file read, all native.
+// `lib/camera.ts` is the only importer of the three. `__esModule: true` for
+// the same reason as `expo-notifications`: one namespace every importer
+// shares, so a test's override reaches the module under test.
+//
+// The camera view is a plain View that hands its ref a `takePictureAsync`
+// resolving to a fixed photo. Permission is granted unless a test overrides
+// `useCameraPermissions` (`[permission, requestPermission]`).
+jest.mock("expo-camera", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  const takePictureAsync = jest.fn(() =>
+    Promise.resolve({ uri: "file:///photo.jpg", width: 3024, height: 4032 }),
+  );
+  const CameraView = React.forwardRef((props, ref) => {
+    React.useImperativeHandle(ref, () => ({ takePictureAsync }));
+    return React.createElement(View, { testID: "camera-view", ...props });
+  });
+  CameraView.displayName = "CameraView";
+  const granted = { granted: true, canAskAgain: true, status: "granted" };
+  return {
+    __esModule: true,
+    CameraView,
+    useCameraPermissions: jest.fn(() => [
+      granted,
+      jest.fn(() => Promise.resolve(granted)),
+    ]),
+    __takePictureAsync: takePictureAsync,
+  };
+});
+
+jest.mock("expo-image-manipulator", () => {
+  const manipulate = jest.fn(() => {
+    const image = {
+      saveAsync: jest.fn(() =>
+        Promise.resolve({
+          uri: "file:///compressed.jpg",
+          width: 1080,
+          height: 1440,
+        }),
+      ),
+    };
+    const context = {
+      resize: jest.fn(() => context),
+      renderAsync: jest.fn(() => Promise.resolve(image)),
+    };
+    return context;
+  });
+  return {
+    __esModule: true,
+    ImageManipulator: { manipulate },
+    SaveFormat: { JPEG: "jpeg", PNG: "png", WEBP: "webp" },
+  };
+});
+
+jest.mock("expo-file-system", () => ({
+  __esModule: true,
+  File: jest.fn().mockImplementation((uri) => ({
+    uri,
+    arrayBuffer: jest.fn(() => Promise.resolve(new ArrayBuffer(8))),
+  })),
+}));
