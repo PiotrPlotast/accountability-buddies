@@ -139,7 +139,7 @@ export default function NotificationSettingsScreen() {
           <ToggleRow
             label="Reminders"
             disabled={!isOnline}
-            description="Your habits, at the time you set."
+            description="Your habits at the time you set, plus a nudge at 3 pm and 7:30 pm if you haven't ticked anything yet."
             value={prefs?.reminders_enabled ?? false}
             onValueChange={(v) => change({ reminders_enabled: v })}
           />
